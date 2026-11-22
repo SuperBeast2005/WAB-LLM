@@ -43,8 +43,15 @@ SCORE_METRICS = {
     "MMLU-Pro-500": "exact_match",
 }
 
-DURATION_METRIC = "Ausführungsdauer/E2E (Stunden:Minuten)"
-DURATION_JSON_METRIC = "Ausführungsdauer/E2E (Stunden)"
+BENCHMARK_TASK_COUNTS = {
+    "HumanEval": 164,
+    "MATH-500": 500,
+    "MMLU-Pro-500": 502,
+}
+
+DURATION_METRIC = "Ausführungsdauer (Stunden:Minuten)"
+DURATION_JSON_METRIC = "Ausführungsdauer (Stunden)"
+E2E_METRIC = "E2E (Sekunden/Aufgabe)"
 
 
 def canonical_model_name(directory_name: str) -> str:
@@ -353,6 +360,12 @@ def evaluate_bench_data(
                         standard_deviation,
                         relative_dispersion,
                     )
+                if metric_name == DURATION_METRIC:
+                    summary[benchmark][model_name][E2E_METRIC] = (
+                        mean / BENCHMARK_TASK_COUNTS[benchmark],
+                        standard_deviation / BENCHMARK_TASK_COUNTS[benchmark],
+                        relative_dispersion,
+                    )
     return summary
 
 
@@ -518,6 +531,7 @@ def plot_summary_as_latex_table(
         "Accuracy (%)": True,
         "TPS": True,
         DURATION_METRIC: False,
+        E2E_METRIC: False,
         "VRAM-Verbrauch (GB)": False,
         "GPU-Last (%)": False,
         "GPU-Temperatur (°C)": False,
@@ -551,6 +565,7 @@ def plot_summary_as_latex_table(
             "Accuracy (%)",
             "TPS",
             DURATION_METRIC,
+            E2E_METRIC,
             "VRAM-Verbrauch (GB)",
             "GPU-Last (%)",
             "GPU-Temperatur (°C)",
