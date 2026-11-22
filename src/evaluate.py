@@ -16,15 +16,15 @@ import matplotlib.pyplot as plt
 DATA_DIR = Path(__file__).resolve().parents[1] / "bench-data"
 SUMMARY_JSON_PATH = Path(__file__).resolve().parents[1] / "evaluation_summary.json"
 
-# Anzeigename jeder CSV-Metrik mit dem Anfang ihres Dateinamens.
+# Anzeigename jeder CSV-Metrik mit ihrem standardisierten Dateinamen.
 CSV_METRICS = {
-    "VRAM-Verbrauch (GB)": "VRAM-Usage in GB-data",
-    "GPU-Last (%)": "GPU-Last in %-data",
-    "GPU-Temperatur (°C)": "GPU-Temperatur °C-data",
-    "RAM-Verbrauch (GB)": "RAM-Usage (in GB)-data",
-    "CPU-Last (%)": "CPU-Auslastung in %-data",
-    "Lüftergeschwindigkeit (RPM)": "Lüfter-Geschwindigkeit in RPM-data",
-    "Total Tokens": "Total Tokens-data",
+    "VRAM-Verbrauch (GB)": "VRAM.csv",
+    "GPU-Last (%)": "GPU.csv",
+    "GPU-Temperatur (°C)": "GPU-Temperature.csv",
+    "RAM-Verbrauch (GB)": "RAM.csv",
+    "CPU-Last (%)": "CPU.csv",
+    "Lüftergeschwindigkeit (RPM)": "Fan-Speed.csv",
+    "Total Tokens": "TotalTokens.csv",
 }
 
 # ANSI-Farbcodes entfernen; das Log-Zeitformat ist Minuten.Sekunden.ms.us.
@@ -60,15 +60,15 @@ def canonical_model_name(directory_name: str) -> str:
     return directory_name
 
 
-def read_csv_values(model_dir: Path, metric_prefix: str) -> list[float]:
-    """Liest die numerischen Messwerte aus der zum Präfix passenden CSV-Spalte."""
+def read_csv_values(model_dir: Path, metric_filename: str) -> list[float]:
+    """Liest die numerischen Messwerte aus der benannten CSV-Datei."""
     files = sorted(
         path for path in model_dir.glob("*.csv")
-        if path.name.startswith(metric_prefix)
+        if path.name == metric_filename
     )
     if len(files) != 1:
         raise ValueError(
-            f"Erwartete genau eine CSV-Datei für '{metric_prefix}' in "
+            f"Erwartete genau eine CSV-Datei für '{metric_filename}' in "
             f"'{model_dir}', gefunden: {len(files)}."
         )
 
@@ -296,8 +296,8 @@ def evaluate_bench_data(
                 if tps_values is not None:
                     model_metrics["TPS"].append(statistics.mean(tps_values))
 
-                for metric_name, filename_prefix in CSV_METRICS.items():
-                    values = read_csv_values(model_dir, filename_prefix)
+                for metric_name, filename in CSV_METRICS.items():
+                    values = read_csv_values(model_dir, filename)
                     model_metrics[metric_name].append(statistics.mean(values))
                     if metric_name == "GPU-Temperatur (°C)":
                         benchmark_temperature_maxima[model_name].append(max(values))
@@ -528,7 +528,11 @@ def plot_summary_as_latex_table(
     }
     figures = []
     for benchmark, models in summary.items():
-        figure, axis = plt.subplots(figsize=(14, 3.2))
+        model_count = len(models)
+        metric_count = len(next(iter(models.values())))
+        figure_width = max(12.0, 3.6 + model_count * 1.75)
+        figure_height = max(3.2, 2.0 + metric_count * 0.28)
+        figure, axis = plt.subplots(figsize=(figure_width, figure_height))
         underline_cells = []
         model_order = list(models)
         model_2b = "Qwen3.5-2B"
@@ -617,7 +621,7 @@ def plot_summary_as_latex_table(
                 underline_cells.append((axis, cell))
 
         figure.suptitle(rf"{{{benchmark}}}", fontsize=14, y=1.0)
-        figure.tight_layout()
+        figure.tight_layout(pad=0.15, rect=(0.01, 0.01, 0.99, 0.92))
         figure.canvas.draw()
         renderer = figure.canvas.get_renderer()
         for underline_axis, cell in underline_cells:

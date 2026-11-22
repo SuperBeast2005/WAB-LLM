@@ -59,6 +59,7 @@ Zusätzlich liest das Auswertungsskript Decode-Tokens pro Sekunde (TPS) aus den
 | Arbeitsspeicher | 16 GB DDR4 @ 3200 MHz                              |
 | Betriebssystem  | Windows 10 Home 22H2                               |
 | Inferenz        | `llama.cpp` mit Vulkan-Backend                   |
+| Benchmark-Umgebung | [EleutherAI LM Evaluation Harness](https://github.com/EleutherAI/lm-evaluation-harness) |
 
 ## Monitoring
 
@@ -112,6 +113,18 @@ Lauf der Mittelwert berechnet; anschließend werden die Laufmittelwerte
 zusammengefasst. Für die meisten Metriken wird dabei der Mittelwert und die
 Stichproben-Standardabweichung über die Läufe ausgegeben. Temperatur und
 Lüftergeschwindigkeit enthalten zusätzlich den höchsten erfassten Wert.
+
+Die llama-bench-Geschwindigkeiten aus Run-0 bis Run-2 lassen sich separat als
+Tabelle für die drei Modelle ausgeben:
+
+```powershell
+python src\llama_bench_table.py
+```
+
+Die PNG-Tabelle wird unter `bilder\Llama-Bench-Run-0-bis-2.png` gespeichert.
+Sie fasst die vorhandenen Messungen je Modell benchmarkübergreifend für PP
+(Prompt Processing) und TG (Token Generation) zusammen und zeigt Mittelwert,
+Stichproben-Standardabweichung und relative Streuung.
 
 ## MMLU-Pro-Sample erzeugen
 

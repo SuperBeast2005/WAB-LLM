@@ -12,3 +12,4 @@ llama.cpp
 gguf-models
 __pycache__
 bilder
+model_size_benchmark_table.py
