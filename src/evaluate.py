@@ -205,6 +205,69 @@ def read_tps_log_values(
     return values
 
 
+def read_llama_bench_tps_values(model_dir: Path) -> list[float]:
+    """Liest die Token-Generation-Geschwindigkeiten aus llama-bench."""
+    bench_file = model_dir / "llama-bench.json"
+    if not bench_file.is_file():
+        raise FileNotFoundError(f"llama-bench-Datei fehlt: '{bench_file}'.")
+
+    raw_json = bench_file.read_bytes()
+    encoding = (
+        "utf-16"
+        if raw_json.startswith((b"\xff\xfe", b"\xfe\xff"))
+        else "utf-8-sig"
+    )
+    try:
+        records = json.loads(raw_json.decode(encoding))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ValueError(
+            f"Ungültige llama-bench-JSON-Datei '{bench_file}': {error}."
+        ) from error
+    if not isinstance(records, list):
+        raise ValueError(f"Erwartete eine JSON-Liste in '{bench_file}'.")
+
+    values = []
+    for record in records:
+        if not isinstance(record, dict):
+            raise ValueError(f"Ungültiger llama-bench-Eintrag in '{bench_file}'.")
+        n_prompt = record.get("n_prompt")
+        n_gen = record.get("n_gen")
+        if (
+            isinstance(n_prompt, bool)
+            or not isinstance(n_prompt, int)
+            or isinstance(n_gen, bool)
+            or not isinstance(n_gen, int)
+        ):
+            raise ValueError(
+                f"Eintrag ohne eindeutigen PP-/TG-Modus in '{bench_file}': "
+                f"n_prompt={n_prompt!r}, n_gen={n_gen!r}."
+            )
+        if n_prompt > 0 and n_gen == 0:
+            continue
+        if n_prompt != 0 or n_gen <= 0:
+            raise ValueError(
+                f"Eintrag ohne eindeutigen PP-/TG-Modus in '{bench_file}': "
+                f"n_prompt={n_prompt!r}, n_gen={n_gen!r}."
+            )
+
+        tps = record.get("avg_ts")
+        if (
+            isinstance(tps, bool)
+            or not isinstance(tps, (int, float))
+            or not math.isfinite(tps)
+        ):
+            raise ValueError(
+                f"Ungültiger avg_ts-Wert in '{bench_file}': {tps!r}."
+            )
+        values.append(float(tps))
+
+    if not values:
+        raise ValueError(
+            f"Keine Token-Generation-Werte in '{bench_file}' gefunden."
+        )
+    return values
+
+
 def read_benchmark_score(model_dir: Path, benchmark: str) -> float:
     """Liest den passenden Pass@1- oder Exact-Match-Score als Prozentwert."""
     result_files = sorted(model_dir.glob("results_*.json"))
@@ -287,7 +350,8 @@ def evaluate_bench_data(
                 score_key = "Pass@1 (%)" if benchmark == "HumanEval" else "Accuracy (%)"
                 if model_name not in benchmark_results:
                     benchmark_results[model_name] = {score_key: []}
-                    benchmark_results[model_name]["TPS"] = []
+                    benchmark_results[model_name]["llama-bench TPS"] = []
+                    benchmark_results[model_name]["Benchmark TPS"] = []
                     benchmark_results[model_name][DURATION_METRIC] = []
                     benchmark_results[model_name].update(
                         {metric: [] for metric in CSV_METRICS}
@@ -299,9 +363,15 @@ def evaluate_bench_data(
                 model_metrics[score_key].append(score)
                 duration = read_csv_duration_seconds(model_dir)
                 model_metrics[DURATION_METRIC].append(duration)
+                llama_bench_tps_values = read_llama_bench_tps_values(model_dir)
+                model_metrics["llama-bench TPS"].append(
+                    statistics.mean(llama_bench_tps_values)
+                )
                 tps_values = read_tps_log_values(model_dir, duration)
                 if tps_values is not None:
-                    model_metrics["TPS"].append(statistics.mean(tps_values))
+                    model_metrics["Benchmark TPS"].append(
+                        statistics.mean(tps_values)
+                    )
 
                 for metric_name, filename in CSV_METRICS.items():
                     values = read_csv_values(model_dir, filename)
@@ -322,10 +392,10 @@ def evaluate_bench_data(
         for model_name, metrics in models.items():
             summary[benchmark][model_name] = {}
             for metric_name, run_values in metrics.items():
-                if metric_name == "TPS":
+                if metric_name == "Benchmark TPS":
                     if len(run_values) < 2 or len(run_values) > len(run_dirs):
                         raise ValueError(
-                            f"Für {benchmark}/{model_name}/TPS wurden "
+                            f"Für {benchmark}/{model_name}/Benchmark TPS wurden "
                             f"{len(run_values)} von {len(run_dirs)} Runs ausgewertet; "
                             "mindestens zwei TPS-Logs sind für die "
                             "Standardabweichung erforderlich."
@@ -386,8 +456,8 @@ def print_summary(
                     and len(value) >= 3
                 ):
                     formatted_value = (
-                        f"({format_duration(value[0])} ± "
-                        f"{format_duration(value[1])}; "
+                        f"({format_duration(value[0])}, "
+                        f"{format_duration(value[1])}, "
                         f"{value[2]:.2f}%)"
                     )
                     if len(value) == 4:
@@ -398,12 +468,12 @@ def print_summary(
                     and len(value) >= 3
                 ):
                     formatted_value = (
-                        f"({value[0]:.2f}% ± {value[1]:.2f}%; "
+                        f"({value[0]:.2f}%, {value[1]:.2f}%, "
                         f"{value[2]:.2f}%)"
                     )
                 elif isinstance(value, tuple) and len(value) >= 3:
                     formatted_value = (
-                        f"({value[0]:.2f} ± {value[1]:.2f}; "
+                        f"({value[0]:.2f}, {value[1]:.2f}, "
                         f"{value[2]:.2f}%)"
                     )
                     if len(value) == 4:
@@ -484,8 +554,8 @@ def format_metric_value(
         if len(value) == 3:
             mean, standard_deviation, relative_dispersion = value
             return (
-                rf"${mean:.2f}\% \pm {standard_deviation:.2f}\%$"
-                rf"$\,({relative_dispersion:.2f}\%)$"
+                rf"${mean:.2f}\%, {standard_deviation:.2f}\%, "
+                rf"{relative_dispersion:.2f}\%$"
             )
     if not isinstance(value, tuple):
         return rf"${value:.2f}$"
@@ -494,27 +564,26 @@ def format_metric_value(
         if metric_name == DURATION_METRIC:
             return (
                 rf"$\mathrm{{{format_duration(mean)}}}"
-                rf"\pm \mathrm{{{format_duration(standard_deviation)}}}$"
+                rf", \mathrm{{{format_duration(standard_deviation)}}}$"
             )
-        return rf"${mean:.2f} \pm {standard_deviation:.2f}$"
+        return rf"${mean:.2f}, {standard_deviation:.2f}$"
     if len(value) == 3:
         mean, standard_deviation, relative_dispersion = value
         if metric_name == DURATION_METRIC:
             return (
                 rf"$\mathrm{{{format_duration(mean)}}}"
-                rf"\pm \mathrm{{{format_duration(standard_deviation)}}}"
-                rf"\quad({relative_dispersion:.2f}\%)$"
+                rf", \mathrm{{{format_duration(standard_deviation)}}}, "
+                rf"{relative_dispersion:.2f}\%$"
             )
         return (
-            rf"${mean:.2f} \pm {standard_deviation:.2f}$"
-            rf"$\,({relative_dispersion:.2f}\%)$"
+            rf"${mean:.2f}, {standard_deviation:.2f}, "
+            rf"{relative_dispersion:.2f}\%$"
         )
     if len(value) == 4:
         mean, standard_deviation, relative_dispersion, maximum = value
         return (
-            rf"${mean:.2f} \pm {standard_deviation:.2f}$"
-            rf"$\,({relative_dispersion:.2f}\%)$"
-            rf"$\,(\mathrm{{Max.}}\,{maximum:.2f})$"
+            rf"${mean:.2f}, {standard_deviation:.2f}, "
+            rf"{relative_dispersion:.2f}\%, \mathrm{{Max.}}\,{maximum:.2f}$"
         )
     raise ValueError(f"Nicht unterstützte Metrikdarstellung: {value!r}.")
 
@@ -529,7 +598,8 @@ def plot_summary_as_latex_table(
     best_is_high = {
         "Pass@1 (%)": True,
         "Accuracy (%)": True,
-        "TPS": True,
+        "llama-bench TPS": True,
+        "Benchmark TPS": True,
         DURATION_METRIC: False,
         E2E_METRIC: False,
         "VRAM-Verbrauch (GB)": False,
@@ -563,7 +633,8 @@ def plot_summary_as_latex_table(
         desired_metric_names = [
             "Pass@1 (%)",
             "Accuracy (%)",
-            "TPS",
+            "llama-bench TPS",
+            "Benchmark TPS",
             DURATION_METRIC,
             E2E_METRIC,
             "VRAM-Verbrauch (GB)",
